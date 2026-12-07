@@ -3,6 +3,7 @@ node_modules
 dist
 dist-deploy
 spmb-gh-pages
+.vite
 .env
 .env.local
 "@ | Out-File -FilePath .gitignore -Encoding utf8
