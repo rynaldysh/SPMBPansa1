@@ -1,4 +1,4 @@
-$html = @"
+@'
 <!doctype html>
 <html lang="id">
   <head>
@@ -11,6 +11,5 @@ $html = @"
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
-"@
-[System.IO.File]::WriteAllText("$PWD\index.html", $html, [System.Text.UTF8Encoding]::new($false))
-Get-Content index.html
+'@ | Set-Content -Path .\index.html -Encoding utf8
+Get-Content .\index.html
