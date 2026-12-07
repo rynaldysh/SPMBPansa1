@@ -1,13 +1,17 @@
+$html = @"
 <!doctype html>
 <html lang="id">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>SPMB - SMK Pancasila 1 Kutoarjo</title>
+    <title>SPMB SMK Pancasila 1 Kutoarjo</title>
     <script type="module" crossorigin src="/SPMBPansa1/assets/index-dhNlW3MO.js"></script>
     <link rel="stylesheet" crossorigin href="/SPMBPansa1/assets/index-DgQO0Lt7.css">
   </head>
-  <body class="bg-gray-100 text-gray-800 font-sans">
+  <body class="bg-slate-950 text-slate-100">
     <div id="root"></div>
   </body>
 </html>
+"@
+[System.IO.File]::WriteAllText("$PWD\index.html", $html, [System.Text.UTF8Encoding]::new($false))
+Get-Content index.html
