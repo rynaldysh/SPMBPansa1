@@ -1,450 +1,529 @@
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabaseClient';
 
+const INITIAL_FORM = {
+  nama_lengkap: '',
+  nisn: '',
+  nik: '',
+  jenis_kelamin: 'Laki-laki',
+  tempat_lahir: '',
+  tanggal_lahir: '',
+  agama: 'Islam',
+  alamat: '',
+  no_hp: '',
+  asal_sekolah: '',
+  nama_ayah: '',
+  nama_ibu: '',
+  no_hp_ortu: '',
+  jurusan_pilihan_1: '',
+  jurusan_pilihan_2: '',
+};
+
+const DAFTAR_JURUSAN = [
+  'Teknik Kendaraan Ringan (TKR)',
+  'Teknik Sepeda Motor (TSM)',
+  'Teknik Pemesinan (TP)',
+  'Teknik Komputer dan Jaringan (TKJ)',
+  'Teknik Instalasi Tenaga Listrik (TITL)',
+];
+
+function hitungUsia(tanggalLahir) {
+  if (!tanggalLahir) return 0;
+  const today = new Date();
+  const birthDate = new Date(tanggalLahir);
+  let age = today.getFullYear() - birthDate.getFullYear();
+  const monthDiff = today.getMonth() - birthDate.getMonth();
+  if (
+    monthDiff < 0 ||
+    (monthDiff === 0 && today.getDate() < birthDate.getDate())
+  ) {
+    age--;
+  }
+  return age;
+}
+
 export default function PendaftaranMandiri() {
-  const [formData, setFormData] = useState({
-    nama: '',
-    tempat_lahir: '',
-    tgl_lahir: '',
-    jk: '',
-    jurusan: '',
-    hp_siswa: '',
-  });
-  const [ketUmur, setKetUmur] = useState(null);
-  const [submitting, setSubmitting] = useState(false);
+  const [formData, setFormData] = useState(INITIAL_FORM);
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [successData, setSuccessData] = useState(null);
 
-  const [modalSukses, setModalSukses] = useState(null);
-  const [modalSudahTerdaftar, setModalSudahTerdaftar] = useState(null);
-
-  const hitungDanValidasiUmur = (tglLahirStr) => {
-    if (!tglLahirStr) {
-      setKetUmur(null);
-      return false;
-    }
-    const birthDate = new Date(tglLahirStr);
-    const today = new Date();
-    let ageY = today.getFullYear() - birthDate.getFullYear();
-    let ageM = today.getMonth() - birthDate.getMonth();
-    let ageD = today.getDate() - birthDate.getDate();
-
-    if (ageD < 0) {
-      ageM--;
-      ageD += new Date(today.getFullYear(), today.getMonth(), 0).getDate();
-    }
-    if (ageM < 0) {
-      ageY--;
-      ageM += 12;
-    }
-
-    const teksUsia = `Usia saat ini: ${ageY} Tahun, ${ageM} Bulan, ${ageD} Hari.`;
-    if (ageY < 14 || ageY > 21) {
-      setKetUmur({
-        valid: false,
-        text: `${teksUsia} (Ditolak: Usia harus 14 - 21 Tahun)`,
-      });
-      setFormData((prev) => ({ ...prev, tgl_lahir: '' }));
-      return false;
-    } else {
-      setKetUmur({
-        valid: true,
-        text: `${teksUsia} (Memenuhi syarat)`,
-      });
-      return true;
-    }
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setFormData((prev) => ({
+      ...prev,
+      [name]: value,
+    }));
   };
 
-  const generateNomorPendaftaranBaru = async () => {
-    const { data } = await supabase
+  const generateNomorPendaftaran = async () => {
+    const { data, error } = await supabase
       .from('pendaftar')
       .select('no_pendaftaran')
       .like('no_pendaftaran', '27%')
       .order('no_pendaftaran', { ascending: false })
-      .limit(1)
-      .maybeSingle();
+      .limit(1);
 
-    let noBaru = '27001';
-    if (data && data.no_pendaftaran) {
-      const urutanTerakhir = parseInt(data.no_pendaftaran.substring(2), 10);
-      const urutanBaru = urutanTerakhir + 1;
-      noBaru = '27' + String(urutanBaru).padStart(3, '0');
+    if (error) throw error;
+
+    if (!data || data.length === 0 || !data[0].no_pendaftaran) {
+      return '27001';
     }
-    return noBaru;
+
+    const lastNumber = parseInt(data[0].no_pendaftaran, 10);
+    if (Number.isNaN(lastNumber)) {
+      return '27001';
+    }
+
+    return String(lastNumber + 1);
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const nama = formData.nama.trim().toUpperCase();
-    const tempatLahir = formData.tempat_lahir.trim().toUpperCase();
-    const tglLahir = formData.tgl_lahir;
-    const jk = formData.jk;
-    const jurusan = formData.jurusan;
-    const hpSiswa = formData.hp_siswa.trim();
+    setErrorMsg('');
 
-    if (!nama || !tempatLahir || !tglLahir || !jk || !jurusan || !hpSiswa) {
-      alert('Semua kolom bertanda bintang (*) wajib diisi!');
+    const namaClean = formData.nama_lengkap.trim();
+    if (!namaClean) {
+      setErrorMsg('Nama lengkap wajib diisi.');
       return;
     }
 
-    setSubmitting(true);
-
-    const { data: existingData, error: checkError } = await supabase
-      .from('pendaftar')
-      .select('*')
-      .eq('nama', nama)
-      .eq('tgl_lahir', tglLahir)
-      .maybeSingle();
-
-    if (checkError) {
-      console.error('Gagal memeriksa duplikasi data:', checkError);
-    }
-
-    if (existingData) {
-      setModalSudahTerdaftar({
-        no_pendaftaran: existingData.no_pendaftaran || '-',
-        nama: existingData.nama || nama,
-        jurusan: existingData.jurusan || jurusan,
-      });
-      setSubmitting(false);
+    // Validasi rentang usia 14 - 21 tahun
+    const usia = hitungUsia(formData.tanggal_lahir);
+    if (usia < 14 || usia > 21) {
+      setErrorMsg(
+        `Usia pendaftar (${usia} tahun) harus berada dalam rentang 14 sampai 21 tahun.`
+      );
       return;
     }
 
-    const tglClean = tglLahir.replace(/-/g, '');
-    const nisnOtomatis = `MANDIRI_${nama.replace(/\s+/g, '')}_${tglClean}`;
-    const noDaftar = await generateNomorPendaftaranBaru();
-
-    const payload = {
-      no_pendaftaran: noDaftar,
-      nisn: nisnOtomatis,
-      nama: nama,
-      tempat_lahir: tempatLahir,
-      tgl_lahir: tglLahir,
-      jk: jk,
-      jurusan: jurusan,
-      hp_siswa: hpSiswa,
-      jenis_pendaftar: 'Siswa Baru',
-    };
-
-    const { error } = await supabase.from('pendaftar').insert(payload);
-
-    setSubmitting(false);
-
-    if (error) {
-      alert('Gagal mengirim pendaftaran: ' + error.message);
-      console.error(error);
+    if (!formData.jurusan_pilihan_1) {
+      setErrorMsg('Silakan pilih Kompetensi Keahlian Pilihan 1.');
       return;
     }
 
-    setModalSukses({
-      no_pendaftaran: noDaftar,
-      nama: nama,
-    });
+    setLoading(true);
+    try {
+      // Cek duplikasi berdasarkan Nama Lengkap & Tanggal Lahir
+      const { data: existing, error: dupError } = await supabase
+        .from('pendaftar')
+        .select('id, no_pendaftaran, nama_lengkap')
+        .ilike('nama_lengkap', namaClean)
+        .eq('tanggal_lahir', formData.tanggal_lahir);
+
+      if (dupError) throw dupError;
+
+      if (existing && existing.length > 0) {
+        setErrorMsg(
+          `Data atas nama "${existing[0].nama_lengkap}" dengan tanggal lahir tersebut sudah terdaftar (No. Pendaftaran: ${existing[0].no_pendaftaran}).`
+        );
+        setLoading(false);
+        return;
+      }
+
+      const noPendaftaranBaru = await generateNomorPendaftaran();
+
+      const payload = {
+        ...formData,
+        nama_lengkap: namaClean.toUpperCase(),
+        tempat_lahir: formData.tempat_lahir.trim().toUpperCase(),
+        asal_sekolah: formData.asal_sekolah.trim().toUpperCase(),
+        no_pendaftaran: noPendaftaranBaru,
+        jalur_pendaftaran: 'Mandiri Online',
+        status_verifikasi: 'Menunggu Verifikasi',
+      };
+
+      const { data: inserted, error: insertError } = await supabase
+        .from('pendaftar')
+        .insert([payload])
+        .select()
+        .single();
+
+      if (insertError) throw insertError;
+
+      setSuccessData(inserted || payload);
+      setFormData(INITIAL_FORM);
+    } catch (err) {
+      console.error('Error pendaftaran mandiri:', err);
+      setErrorMsg(
+        err.message || 'Terjadi kesalahan saat menyimpan data pendaftaran.'
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const handleTutupModalSukses = () => {
-    setModalSukses(null);
-    setFormData({
-      nama: '',
-      tempat_lahir: '',
-      tgl_lahir: '',
-      jk: '',
-      jurusan: '',
-      hp_siswa: '',
-    });
-    setKetUmur(null);
-  };
-
-  return (
-    <div className="bg-gray-50 min-h-screen text-gray-800 font-sans p-4 md:p-6 flex flex-col items-center justify-center">
-      <div className="max-w-xl w-full bg-white rounded-2xl shadow-xl overflow-hidden border border-gray-100">
-        <div className="bg-blue-700 text-white p-6 text-center relative">
-          <Link
-            to="/"
-            className="absolute left-4 top-4 text-xs bg-blue-800/70 hover:bg-blue-800 px-2.5 py-1 rounded text-blue-100 transition"
-          >
-            ← Beranda
-          </Link>
-          <h1 className="text-2xl font-bold mt-2">Pendaftaran Mandiri SPMB</h1>
-          <p className="text-blue-100 text-sm mt-1">
-            SMK Pancasila 1 Kutoarjo Tahun Ajaran 2027/2028
-          </p>
-        </div>
-
-        <form onSubmit={handleSubmit} className="p-6 md:p-8 space-y-5">
+  if (successData) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4">
+        <div className="max-w-lg w-full bg-slate-900 border border-emerald-500/30 rounded-2xl p-6 sm:p-8 shadow-2xl space-y-6 text-center">
+          <div className="w-16 h-16 mx-auto rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-3xl">
+            ✅
+          </div>
           <div>
-            <label className="block text-sm font-semibold mb-1 text-gray-700">
-              Nama Lengkap <span className="text-red-500">*</span>
-            </label>
-            <input
-              type="text"
-              value={formData.nama}
-              onChange={(e) =>
-                setFormData({ ...formData, nama: e.target.value.toUpperCase() })
-              }
-              className="w-full border border-gray-300 p-3 rounded-lg uppercase-input focus:ring-2 focus:ring-blue-500 outline-none text-sm"
-              placeholder="Masukkan nama lengkap Anda..."
-              required
-              autoComplete="off"
-            />
+            <h2 className="text-2xl font-extrabold text-white">
+              Pendaftaran Berhasil!
+            </h2>
+            <p className="text-sm text-slate-400 mt-1">
+              Simpan atau tangkap layar bukti nomor pendaftaran berikut untuk
+              tahap daftar ulang di sekolah.
+            </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-semibold mb-1 text-gray-700">
-                Tempat Lahir <span className="text-red-500">*</span>
-              </label>
-              <input
-                type="text"
-                value={formData.tempat_lahir}
-                onChange={(e) =>
-                  setFormData({
-                    ...formData,
-                    tempat_lahir: e.target.value.toUpperCase(),
-                  })
-                }
-                className="w-full border border-gray-300 p-3 rounded-lg uppercase-input focus:ring-2 focus:ring-blue-500 outline-none text-sm"
-                placeholder="Contoh: KUTOARJO"
-                required
-              />
+          <div className="bg-slate-950 border border-slate-800 rounded-xl p-5 space-y-3 text-left">
+            <div className="text-center pb-3 border-b border-slate-800">
+              <span className="text-xs uppercase tracking-wider text-slate-400">
+                Nomor Pendaftaran
+              </span>
+              <p className="text-3xl font-black text-blue-400 tracking-widest mt-1">
+                {successData.no_pendaftaran}
+              </p>
             </div>
-            <div>
-              <label className="block text-sm font-semibold mb-1 text-gray-700">
-                Tanggal Lahir <span className="text-red-500">*</span>
-              </label>
-              <input
-                type="date"
-                value={formData.tgl_lahir}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setFormData({ ...formData, tgl_lahir: val });
-                  hitungDanValidasiUmur(val);
-                }}
-                className="w-full border border-gray-300 p-3 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm bg-white"
-                required
-              />
-              <p className="text-xs mt-1 min-h-[16px]">
-                {ketUmur && (
-                  <span
-                    className={
-                      ketUmur.valid
-                        ? 'text-green-600 font-bold'
-                        : 'text-red-600 font-bold'
-                    }
-                  >
-                    {ketUmur.text}
-                  </span>
-                )}
+            <div className="text-sm space-y-1.5">
+              <p className="flex justify-between">
+                <span className="text-slate-400">Nama Lengkap:</span>
+                <span className="font-semibold text-white">
+                  {successData.nama_lengkap}
+                </span>
+              </p>
+              <p className="flex justify-between">
+                <span className="text-slate-400">Asal Sekolah:</span>
+                <span className="font-semibold text-white">
+                  {successData.asal_sekolah}
+                </span>
+              </p>
+              <p className="flex justify-between">
+                <span className="text-slate-400">Pilihan 1:</span>
+                <span className="font-semibold text-emerald-400">
+                  {successData.jurusan_pilihan_1}
+                </span>
               </p>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-semibold mb-1 text-gray-700">
-                Jenis Kelamin <span className="text-red-500">*</span>
-              </label>
-              <select
-                value={formData.jk}
-                onChange={(e) => setFormData({ ...formData, jk: e.target.value })}
-                className="w-full border border-gray-300 p-3 rounded-lg bg-white focus:ring-2 focus:ring-blue-500 outline-none text-sm"
-                required
-              >
-                <option value="">-- Pilih Jenis Kelamin --</option>
-                <option value="Laki-laki">Laki-laki</option>
-                <option value="Perempuan">Perempuan</option>
-              </select>
+          <div className="flex flex-col sm:flex-row gap-3">
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="flex-1 bg-slate-800 hover:bg-slate-700 text-white font-semibold py-3 px-4 rounded-xl transition text-sm"
+            >
+              🖨️ Cetak Bukti
+            </button>
+            <button
+              type="button"
+              onClick={() => setSuccessData(null)}
+              className="flex-1 bg-blue-600 hover:bg-blue-500 text-white font-semibold py-3 px-4 rounded-xl transition text-sm"
+            >
+              + Daftar Siswa Lain
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100 py-8 px-4">
+      <div className="max-w-3xl mx-auto bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden">
+        {/* Header Form */}
+        <div className="bg-gradient-to-r from-blue-700 to-indigo-700 px-6 py-6">
+          <span className="inline-block text-xs font-semibold uppercase tracking-wider bg-white/15 text-white px-3 py-1 rounded-full mb-2">
+            SPMB SMK Pancasila 1 Kutoarjo
+          </span>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-white">
+            Formulir Pendaftaran Mandiri
+          </h1>
+          <p className="text-sm text-blue-100 mt-1">
+            Isi biodata calon murid baru dengan lengkap dan benar sesuai ijazah /
+            Kartu Keluarga.
+          </p>
+        </div>
+
+        {/* Form Input */}
+        <form onSubmit={handleSubmit} className="p-6 sm:p-8 space-y-6">
+          {errorMsg && (
+            <div className="bg-red-500/10 border border-red-500/40 text-red-300 px-4 py-3 rounded-xl text-sm">
+              ⚠️ {errorMsg}
             </div>
+          )}
+
+          {/* Bagian 1: Data Pribadi */}
+          <div className="space-y-4">
+            <h2 className="text-base font-bold text-blue-400 border-b border-slate-800 pb-2">
+              1. Data Pribadi Calon Murid
+            </h2>
+
             <div>
-              <label className="block text-sm font-semibold mb-1 text-gray-700">
-                Jurusan Pilihan <span className="text-red-500">*</span>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Nama Lengkap *
               </label>
-              <select
-                value={formData.jurusan}
-                onChange={(e) =>
-                  setFormData({ ...formData, jurusan: e.target.value })
-                }
-                className="w-full border border-gray-300 p-3 rounded-lg bg-white focus:ring-2 focus:ring-blue-500 outline-none text-sm"
+              <input
+                type="text"
+                name="nama_lengkap"
+                value={formData.nama_lengkap}
+                onChange={handleChange}
                 required
-              >
-                <option value="">-- Pilih Jurusan Pilihan --</option>
-                <option value="Teknik Otomotif (Kendaraan Ringan)">
-                  Teknik Otomotif (Kendaraan Ringan)
-                </option>
-                <option value="Teknik Otomotif (Sepeda Motor)">
-                  Teknik Otomotif (Sepeda Motor)
-                </option>
-                <option value="Teknik Pengelasan dan Fabrikasi Logam (TPFL)">
-                  Teknik Pengelasan dan Fabrikasi Logam (TPFL)
-                </option>
-                <option value="Teknik Jaringan Komputer dan Telekomunikasi (TJKT)">
-                  Teknik Jaringan Komputer dan Telekomunikasi (TJKT)
-                </option>
-                <option value="Teknik Mesin (TM)">Teknik Mesin (TM)</option>
-                <option value="Layanan Kesehatan (Lkes)">
-                  Layanan Kesehatan (Lkes)
-                </option>
-              </select>
+                placeholder="Contoh: AHMAD FAUZI"
+                className="w-full bg-slate-950 border border-slate-700 focus:border-blue-500 rounded-xl px-4 py-2.5 text-sm text-white outline-none"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  NISN
+                </label>
+                <input
+                  type="text"
+                  name="nisn"
+                  value={formData.nisn}
+                  onChange={handleChange}
+                  maxLength={10}
+                  placeholder="10 digit NISN"
+                  className="w-full bg-slate-950 border border-slate-700 focus:border-blue-500 rounded-xl px-4 py-2.5 text-sm text-white outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  NIK (Sesuai KK)
+                </label>
+                <input
+                  type="text"
+                  name="nik"
+                  value={formData.nik}
+                  onChange={handleChange}
+                  maxLength={16}
+                  placeholder="16 digit NIK"
+                  className="w-full bg-slate-950 border border-slate-700 focus:border-blue-500 rounded-xl px-4 py-2.5 text-sm text-white outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  Jenis Kelamin *
+                </label>
+                <select
+                  name="jenis_kelamin"
+                  value={formData.jenis_kelamin}
+                  onChange={handleChange}
+                  className="w-full bg-slate-950 border border-slate-700 focus:border-blue-500 rounded-xl px-4 py-2.5 text-sm text-white outline-none"
+                >
+                  <option value="Laki-laki">Laki-laki</option>
+                  <option value="Perempuan">Perempuan</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  Tempat Lahir *
+                </label>
+                <input
+                  type="text"
+                  name="tempat_lahir"
+                  value={formData.tempat_lahir}
+                  onChange={handleChange}
+                  required
+                  placeholder="Contoh: PURWOREJO"
+                  className="w-full bg-slate-950 border border-slate-700 focus:border-blue-500 rounded-xl px-4 py-2.5 text-sm text-white outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  Tanggal Lahir * (Usia 14–21 th)
+                </label>
+                <input
+                  type="date"
+                  name="tanggal_lahir"
+                  value={formData.tanggal_lahir}
+                  onChange={handleChange}
+                  required
+                  className="w-full bg-slate-950 border border-slate-700 focus:border-blue-500 rounded-xl px-4 py-2.5 text-sm text-white outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  Agama *
+                </label>
+                <select
+                  name="agama"
+                  value={formData.agama}
+                  onChange={handleChange}
+                  className="w-full bg-slate-950 border border-slate-700 focus:border-blue-500 rounded-xl px-4 py-2.5 text-sm text-white outline-none"
+                >
+                  <option value="Islam">Islam</option>
+                  <option value="Kristen">Kristen</option>
+                  <option value="Katolik">Katolik</option>
+                  <option value="Hindu">Hindu</option>
+                  <option value="Buddha">Buddha</option>
+                  <option value="Konghucu">Konghucu</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  Nomor HP / WhatsApp Siswa *
+                </label>
+                <input
+                  type="tel"
+                  name="no_hp"
+                  value={formData.no_hp}
+                  onChange={handleChange}
+                  required
+                  placeholder="08xxxxxxxxxx"
+                  className="w-full bg-slate-950 border border-slate-700 focus:border-blue-500 rounded-xl px-4 py-2.5 text-sm text-white outline-none"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Alamat Lengkap *
+              </label>
+              <textarea
+                name="alamat"
+                value={formData.alamat}
+                onChange={handleChange}
+                required
+                rows={2}
+                placeholder="Dusun/Jalan, RT/RW, Desa/Kelurahan, Kecamatan, Kabupaten"
+                className="w-full bg-slate-950 border border-slate-700 focus:border-blue-500 rounded-xl px-4 py-2.5 text-sm text-white outline-none"
+              />
             </div>
           </div>
 
-          <div>
-            <label className="block text-sm font-semibold mb-1 text-gray-700">
-              No. HP / WhatsApp (Aktif) <span className="text-red-500">*</span>
-            </label>
-            <input
-              type="tel"
-              value={formData.hp_siswa}
-              onChange={(e) =>
-                setFormData({ ...formData, hp_siswa: e.target.value })
-              }
-              className="w-full border border-gray-300 p-3 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm"
-              placeholder="Contoh: 081234567890"
-              required
-            />
+          {/* Bagian 2: Asal Sekolah & Orang Tua */}
+          <div className="space-y-4">
+            <h2 className="text-base font-bold text-blue-400 border-b border-slate-800 pb-2">
+              2. Asal Sekolah &amp; Data Orang Tua
+            </h2>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Asal Sekolah (SMP/MTs) *
+              </label>
+              <input
+                type="text"
+                name="asal_sekolah"
+                value={formData.asal_sekolah}
+                onChange={handleChange}
+                required
+                placeholder="Contoh: SMP NEGERI 3 PURWOREJO"
+                className="w-full bg-slate-950 border border-slate-700 focus:border-blue-500 rounded-xl px-4 py-2.5 text-sm text-white outline-none"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  Nama Ayah *
+                </label>
+                <input
+                  type="text"
+                  name="nama_ayah"
+                  value={formData.nama_ayah}
+                  onChange={handleChange}
+                  required
+                  className="w-full bg-slate-950 border border-slate-700 focus:border-blue-500 rounded-xl px-4 py-2.5 text-sm text-white outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  Nama Ibu *
+                </label>
+                <input
+                  type="text"
+                  name="nama_ibu"
+                  value={formData.nama_ibu}
+                  onChange={handleChange}
+                  required
+                  className="w-full bg-slate-950 border border-slate-700 focus:border-blue-500 rounded-xl px-4 py-2.5 text-sm text-white outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  No. HP Orang Tua / Wali *
+                </label>
+                <input
+                  type="tel"
+                  name="no_hp_ortu"
+                  value={formData.no_hp_ortu}
+                  onChange={handleChange}
+                  required
+                  placeholder="08xxxxxxxxxx"
+                  className="w-full bg-slate-950 border border-slate-700 focus:border-blue-500 rounded-xl px-4 py-2.5 text-sm text-white outline-none"
+                />
+              </div>
+            </div>
           </div>
 
-          <div className="pt-4">
+          {/* Bagian 3: Pilihan Jurusan */}
+          <div className="space-y-4">
+            <h2 className="text-base font-bold text-blue-400 border-b border-slate-800 pb-2">
+              3. Pilihan Kompetensi Keahlian
+            </h2>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  Pilihan Jurusan 1 *
+                </label>
+                <select
+                  name="jurusan_pilihan_1"
+                  value={formData.jurusan_pilihan_1}
+                  onChange={handleChange}
+                  required
+                  className="w-full bg-slate-950 border border-slate-700 focus:border-blue-500 rounded-xl px-4 py-2.5 text-sm text-white outline-none"
+                >
+                  <option value="">-- Pilih Jurusan 1 --</option>
+                  {DAFTAR_JURUSAN.map((jurusan) => (
+                    <option key={jurusan} value={jurusan}>
+                      {jurusan}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  Pilihan Jurusan 2 (Opsional)
+                </label>
+                <select
+                  name="jurusan_pilihan_2"
+                  value={formData.jurusan_pilihan_2}
+                  onChange={handleChange}
+                  className="w-full bg-slate-950 border border-slate-700 focus:border-blue-500 rounded-xl px-4 py-2.5 text-sm text-white outline-none"
+                >
+                  <option value="">-- Pilih Jurusan 2 --</option>
+                  {DAFTAR_JURUSAN.map((jurusan) => (
+                    <option key={jurusan} value={jurusan}>
+                      {jurusan}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div className="pt-2">
             <button
               type="submit"
-              disabled={submitting}
-              className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3.5 rounded-lg shadow-md transition text-base disabled:opacity-60"
+              disabled={loading}
+              className="w-full bg-blue-600 hover:bg-blue-500 disabled:bg-slate-700 text-white font-bold py-3.5 px-6 rounded-xl transition shadow-lg shadow-blue-600/25 text-sm sm:text-base"
             >
-              {submitting ? 'Mengirim Data...' : 'Kirim Pendaftaran Mandiri'}
+              {loading ? 'Menyimpan Data Pendaftaran...' : 'Kirim Pendaftaran'}
             </button>
           </div>
         </form>
       </div>
-
-      {/* MODAL NOTIFIKASI SUKSES */}
-      {modalSukses && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex justify-center items-center p-4">
-          <div className="bg-white p-8 md:p-10 rounded-2xl shadow-2xl max-w-lg w-full text-left animate-scale-in">
-            <div className="text-center mb-5">
-              <div className="mx-auto flex items-center justify-center h-14 w-14 rounded-full bg-green-100 mb-2">
-                <span className="text-green-600 text-3xl font-bold">✓</span>
-              </div>
-              <h2 className="text-2xl font-bold text-gray-900">
-                Pendaftaran Berhasil!
-              </h2>
-              <p className="text-sm text-gray-500 mt-1">
-                Silakan simpan nomor pendaftaran Anda.
-              </p>
-            </div>
-
-            <div className="bg-blue-50 p-4 rounded-xl border border-blue-100 mb-4 text-base space-y-2">
-              <div>
-                <span className="text-gray-500 text-xs font-semibold uppercase">
-                  Nomor Pendaftaran:
-                </span>
-                <br />
-                <strong className="text-blue-700 text-xl font-mono tracking-wide">
-                  {modalSukses.no_pendaftaran}
-                </strong>
-              </div>
-              <div>
-                <span className="text-gray-500 text-xs font-semibold uppercase">
-                  Nama Lengkap:
-                </span>
-                <br />
-                <strong className="text-gray-800 text-base">
-                  {modalSukses.nama}
-                </strong>
-              </div>
-            </div>
-
-            <div className="bg-gray-50 p-4 rounded-xl border border-gray-200 mb-4 text-sm text-gray-700 space-y-2">
-              <p className="font-bold text-gray-900">
-                📌 Berkas yang Perlu Dibawa:
-              </p>
-              <ol className="list-decimal list-inside space-y-1 pl-1">
-                <li>Akta Kelahiran (Asli / Fotokopi Legalisir)</li>
-                <li>Kartu Keluarga (KK)</li>
-                <li>PIP / KIP (Jika ada)</li>
-                <li>Pas Foto 3x4 (2 lembar)</li>
-              </ol>
-            </div>
-
-            <div className="bg-blue-600 text-white p-3 rounded-xl text-center font-bold text-xs md:text-sm mb-5 tracking-wider uppercase leading-relaxed">
-              SCREENSHOT HALAMAN INI
-              <br />
-              DAN DATANG KE SMK PANCASILA 1 KUTOARJO
-            </div>
-
-            <button
-              type="button"
-              onClick={handleTutupModalSukses}
-              className="w-full bg-gray-800 hover:bg-gray-900 text-white font-semibold py-3 rounded-xl transition text-base shadow"
-            >
-              Selesai / Tutup
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL PERINGATAN: SUDAH TERDAFTAR SEBELUMNYA */}
-      {modalSudahTerdaftar && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex justify-center items-center p-4">
-          <div className="bg-white p-8 md:p-10 rounded-2xl shadow-2xl max-w-lg w-full text-left animate-scale-in">
-            <div className="text-center mb-5">
-              <div className="mx-auto flex items-center justify-center h-14 w-14 rounded-full bg-orange-100 mb-2">
-                <span className="text-orange-600 text-3xl font-bold">!</span>
-              </div>
-              <h2 className="text-2xl font-bold text-gray-900">
-                Anda Sudah Terdaftar!
-              </h2>
-              <p className="text-sm text-gray-500 mt-1">
-                Sistem mendeteksi data Anda sudah terdaftar sebelumnya.
-              </p>
-            </div>
-
-            <div className="bg-orange-50 p-4 rounded-xl border border-orange-100 mb-4 text-base space-y-2">
-              <div>
-                <span className="text-gray-500 text-xs font-semibold uppercase">
-                  Nomor Pendaftaran Anda:
-                </span>
-                <br />
-                <strong className="text-orange-700 text-xl font-mono tracking-wide">
-                  {modalSudahTerdaftar.no_pendaftaran}
-                </strong>
-              </div>
-              <div>
-                <span className="text-gray-500 text-xs font-semibold uppercase">
-                  Nama Lengkap:
-                </span>
-                <br />
-                <strong className="text-gray-800 text-base">
-                  {modalSudahTerdaftar.nama}
-                </strong>
-              </div>
-              <div>
-                <span className="text-gray-500 text-xs font-semibold uppercase">
-                  Jurusan Pilihan:
-                </span>
-                <br />
-                <strong className="text-gray-800 text-base">
-                  {modalSudahTerdaftar.jurusan}
-                </strong>
-              </div>
-            </div>
-
-            <div className="bg-gray-50 p-4 rounded-xl border border-gray-200 mb-5 text-sm text-gray-700 space-y-2">
-              <p className="font-bold text-gray-900">📌 Catatan:</p>
-              <p>
-                Anda tidak perlu melakukan pendaftaran ulang. Silakan bawa berkas
-                persyaratan ke sekolah dengan menunjukkan Nomor Pendaftaran di atas.
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setModalSudahTerdaftar(null)}
-              className="w-full bg-orange-600 hover:bg-orange-700 text-white font-semibold py-3 rounded-xl transition text-base shadow"
-            >
-              Mengerti / Tutup
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

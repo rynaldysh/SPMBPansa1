@@ -1,256 +1,159 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import {
-  Chart as ChartJS,
-  CategoryScale,
-  LinearScale,
-  BarElement,
-  Title,
-  Tooltip,
-  Legend,
-} from 'chart.js';
-import { Bar } from 'react-chartjs-2';
 import { supabase } from '../lib/supabaseClient';
 
-ChartJS.register(CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend);
-
-const DAFTAR_JURUSAN = [
-  'Teknik Otomotif (Kendaraan Ringan)',
-  'Teknik Otomotif (Sepeda Motor)',
-  'Teknik Pengelasan dan Fabrikasi Logam (TPFL)',
-  'Teknik Jaringan Komputer dan Telekomunikasi (TJKT)',
-  'Teknik Mesin (TM)',
-  'Layanan Kesehatan (Lkes)',
-];
-
 export default function Home() {
-  const [dataLaki, setDataLaki] = useState([0, 0, 0, 0, 0, 0]);
-  const [dataPerempuan, setDataPerempuan] = useState([0, 0, 0, 0, 0, 0]);
-  const [totalL, setTotalL] = useState(0);
-  const [totalP, setTotalP] = useState(0);
-  const [loading, setLoading] = useState(false);
-
-  const muatGrafikSPMB = useCallback(async () => {
-    setLoading(true);
-    const lCounts = [0, 0, 0, 0, 0, 0];
-    const pCounts = [0, 0, 0, 0, 0, 0];
-    let countL = 0;
-    let countP = 0;
-
-    const { data, error } = await supabase
-      .from('pendaftar')
-      .select('*')
-      .eq('aksi', 'DITERIMA');
-
-    if (!error && data && data.length > 0) {
-      data.forEach((p) => {
-        const jurusanSiswa = p.jurusan;
-        const jk = (p.jenis_kelamin || p.jk || '').toUpperCase();
-        const isLaki = jk.startsWith('L');
-
-        const indexJurusan = DAFTAR_JURUSAN.indexOf(jurusanSiswa);
-        if (indexJurusan !== -1) {
-          if (isLaki) {
-            lCounts[indexJurusan]++;
-            countL++;
-          } else {
-            pCounts[indexJurusan]++;
-            countP++;
-          }
-        }
-      });
-    }
-
-    setDataLaki(lCounts);
-    setDataPerempuan(pCounts);
-    setTotalL(countL);
-    setTotalP(countP);
-    setLoading(false);
-  }, []);
+  const [stats, setStats] = useState({
+    totalPendaftar: 0,
+    terverifikasi: 0,
+    menunggu: 0,
+    loading: true,
+  });
 
   useEffect(() => {
-    muatGrafikSPMB();
-  }, [muatGrafikSPMB]);
+    let isMounted = true;
 
-  const chartData = {
-    labels: DAFTAR_JURUSAN,
-    datasets: [
-      {
-        label: 'Laki-laki',
-        data: dataLaki,
-        backgroundColor: 'rgba(99, 102, 241, 0.8)',
-        borderColor: 'rgba(99, 102, 241, 1)',
-        borderWidth: 1,
-        borderRadius: 6,
-      },
-      {
-        label: 'Perempuan',
-        data: dataPerempuan,
-        backgroundColor: 'rgba(236, 72, 153, 0.8)',
-        borderColor: 'rgba(236, 72, 153, 1)',
-        borderWidth: 1,
-        borderRadius: 6,
-      },
-    ],
-  };
+    async function fetchStats() {
+      try {
+        const { data, error } = await supabase
+          .from('pendaftar')
+          .select('id, status_verifikasi');
 
-  const chartOptions = {
-    responsive: true,
-    maintainAspectRatio: false,
-    scales: {
-      x: {
-        grid: { color: 'rgba(255, 255, 255, 0.05)' },
-        ticks: {
-          color: '#9ca3af',
-          font: { size: 10 },
-          maxRotation: 0,
-          minRotation: 0,
-          autoSkip: false,
-          callback: function (value) {
-            const label = this.getLabelForValue(value);
-            if (label && label.length > 22) {
-              const words = label.split(' ');
-              const lines = [];
-              let currentLine = '';
-              words.forEach((word) => {
-                if ((currentLine + word).length > 22) {
-                  lines.push(currentLine.trim());
-                  currentLine = word + ' ';
-                } else {
-                  currentLine += word + ' ';
-                }
-              });
-              lines.push(currentLine.trim());
-              return lines;
-            }
-            return label;
-          },
-        },
-      },
-      y: {
-        beginAtZero: true,
-        grid: { color: 'rgba(255, 255, 255, 0.05)' },
-        ticks: { color: '#9ca3af', stepSize: 1 },
-      },
-    },
-    plugins: {
-      legend: {
-        labels: { color: '#e5e7eb', font: { size: 12 } },
-      },
-    },
-  };
+        if (error) throw error;
+
+        if (isMounted && data) {
+          const total = data.length;
+          const verified = data.filter(
+            (item) =>
+              item.status_verifikasi &&
+              item.status_verifikasi.toLowerCase() === 'terverifikasi'
+          ).length;
+
+          setStats({
+            totalPendaftar: total,
+            terverifikasi: verified,
+            menunggu: total - verified,
+            loading: false,
+          });
+        }
+      } catch (err) {
+        console.error('Gagal memuat statistik:', err.message);
+        if (isMounted) {
+          setStats((prev) => ({ ...prev, loading: false }));
+        }
+      }
+    }
+
+    fetchStats();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   return (
-    <div className="bg-gray-900 min-h-screen text-gray-100 font-sans p-4 md:p-6">
-      <div className="max-w-5xl mx-auto space-y-8">
-        {/* HEADER UTAMA */}
-        <header className="bg-gray-800 border border-gray-700 text-white p-6 rounded-2xl shadow-xl text-center space-y-2">
-          <span className="bg-indigo-600 text-white text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider">
-            Tahun Ajaran 2026/2027
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-between">
+      {/* Header / Hero */}
+      <header className="bg-slate-900/90 border-b border-slate-800 sticky top-0 z-30 backdrop-blur">
+        <div className="max-w-5xl mx-auto px-4 py-4 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center font-extrabold text-white shadow-lg shadow-blue-600/30">
+              P1
+            </div>
+            <div>
+              <h1 className="text-base sm:text-lg font-bold text-white leading-tight">
+                SPMB SMK Pancasila 1 Kutoarjo
+              </h1>
+              <p className="text-xs text-slate-400">
+                Sistem Penerimaan Murid Baru Terpadu
+              </p>
+            </div>
+          </div>
+          <span className="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            Portal Aktif
           </span>
-          <h1 className="text-2xl md:text-3xl font-bold mt-2">
-            Sistem Penerimaan Murid Baru (SPMB)
-          </h1>
-          <p className="text-gray-400 text-sm">
-            Selamat datang di portal pendaftaran dan informasi resmi SMK Pancasila 1 Kutoarjo.
-          </p>
-        </header>
+        </div>
+      </header>
 
-        {/* TOMBOL / MENU NAVIGASI UTAMA */}
-        <div className="bg-gray-800 border border-gray-700 p-6 rounded-2xl shadow-xl space-y-4">
-          <div className="flex flex-wrap justify-between items-center border-b border-gray-700 pb-3 gap-2">
-            <h2 className="text-lg font-bold text-white flex items-center gap-2">
+      {/* Konten Utama */}
+      <main className="max-w-5xl w-full mx-auto px-4 py-8 space-y-6">
+        {/* Ringkasan Statistik */}
+        <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+            <p className="text-xs uppercase tracking-wider text-slate-400 font-semibold">
+              Total Pendaftar
+            </p>
+            <p className="text-3xl font-extrabold text-white mt-1">
+              {stats.loading ? '...' : stats.totalPendaftar}
+            </p>
+          </div>
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+            <p className="text-xs uppercase tracking-wider text-slate-400 font-semibold">
+              Terverifikasi
+            </p>
+            <p className="text-3xl font-extrabold text-emerald-400 mt-1">
+              {stats.loading ? '...' : stats.terverifikasi}
+            </p>
+          </div>
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+            <p className="text-xs uppercase tracking-wider text-slate-400 font-semibold">
+              Menunggu Verifikasi
+            </p>
+            <p className="text-3xl font-extrabold text-amber-400 mt-1">
+              {stats.loading ? '...' : stats.menunggu}
+            </p>
+          </div>
+        </section>
+
+        {/* Menu Navigasi Utama (Tanpa Tombol Pendaftaran Mandiri & Panel Admin) */}
+        <section className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
+          <div className="flex items-center justify-between mb-6">
+            <h2 className="text-xl font-bold text-white flex items-center gap-2">
               <span>🧭</span> Menu Navigasi Utama
             </h2>
-            <div className="flex gap-2">
-              <Link
-                to="/pendaftaran-mandiri"
-                className="text-xs bg-blue-600/20 hover:bg-blue-600/40 text-blue-300 border border-blue-500/40 px-3 py-1.5 rounded-lg font-semibold transition"
-              >
-                🌐 Form Pendaftaran Mandiri
-              </Link>
-              <Link
-                to="/admin"
-                className="text-xs bg-red-600/20 hover:bg-red-600/40 text-red-300 border border-red-500/40 px-3 py-1.5 rounded-lg font-semibold transition"
-              >
-                🔐 Panel Admin
-              </Link>
-            </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Link
               to="/pos1"
-              className="block bg-indigo-600 hover:bg-indigo-500 text-white font-bold p-4 rounded-xl text-center transition shadow-lg text-sm"
+              className="flex items-center justify-center gap-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-4 px-5 rounded-xl transition shadow-lg shadow-indigo-600/20 text-sm sm:text-base"
             >
-              📝 Pendaftaran Siswa Baru (Pos 1)
+              <span>📝</span>
+              <span>Pendaftaran Siswa Baru (Pos 1)</span>
             </Link>
+
             <Link
               to="/pos2"
-              className="block bg-emerald-700 hover:bg-emerald-600 text-white font-bold p-4 rounded-xl text-center transition shadow-lg text-sm border border-emerald-600"
+              className="flex items-center justify-center gap-2.5 bg-emerald-700 hover:bg-emerald-600 text-white font-bold py-4 px-5 rounded-xl transition shadow-lg shadow-emerald-700/20 text-sm sm:text-base"
             >
-              🩺 Minat Bakat (Pos 2)
+              <span>🩺</span>
+              <span>Minat Bakat (Pos 2)</span>
             </Link>
+
             <Link
               to="/pos3"
-              className="block bg-gray-700 hover:bg-gray-600 text-white font-bold p-4 rounded-xl text-center transition shadow-lg text-sm border border-gray-600"
+              className="flex items-center justify-center gap-2.5 bg-slate-700 hover:bg-slate-600 text-white font-bold py-4 px-5 rounded-xl transition shadow-lg text-sm sm:text-base"
             >
-              🔍 Cek Data Online (Pos 3)
+              <span>🔍</span>
+              <span>Cek Data Online (Pos 3)</span>
             </Link>
+
             <Link
               to="/pos4"
-              className="block bg-gray-700 hover:bg-gray-600 text-white font-bold p-4 rounded-xl text-center transition shadow-lg text-sm border border-gray-600"
+              className="flex items-center justify-center gap-2.5 bg-slate-700 hover:bg-slate-600 text-white font-bold py-4 px-5 rounded-xl transition shadow-lg text-sm sm:text-base"
             >
-              ✅ Verifikasi & Seleksi (Pos 4)
+              <span>✅</span>
+              <span>Verifikasi &amp; Seleksi (Pos 4)</span>
             </Link>
           </div>
-        </div>
+        </section>
+      </main>
 
-        {/* BAGIAN VISUALISASI DATA (GRAFIK BATANG & TOTAL) */}
-        <div className="bg-gray-800 border border-gray-700 p-6 rounded-2xl shadow-xl space-y-6">
-          <div className="flex flex-wrap justify-between items-center gap-4 border-b border-gray-700 pb-4">
-            <h2 className="text-lg font-bold text-white flex items-center gap-2">
-              <span>📊</span> Statistik Pendaftar Diterima (Per Jurusan & Gender)
-            </h2>
-            <button
-              onClick={muatGrafikSPMB}
-              disabled={loading}
-              className="bg-gray-700 hover:bg-gray-600 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition border border-gray-600 shadow disabled:opacity-50"
-            >
-              {loading ? '⏳ Memuat...' : '🔄 Refresh Grafik'}
-            </button>
-          </div>
-
-          {/* Canvas Chart.js */}
-          <div className="relative w-full h-80 md:h-96">
-            <Bar data={chartData} options={chartOptions} />
-          </div>
-
-          {/* Kotak Total Pendaftar di Bawah Chart */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-4 border-t border-gray-700 text-center">
-            <div className="bg-gray-900/60 border border-gray-700 p-4 rounded-xl">
-              <div className="text-xs text-gray-400 uppercase tracking-wider">
-                Total Laki-laki Diterima
-              </div>
-              <div className="text-2xl font-bold text-indigo-400 mt-1">{totalL}</div>
-            </div>
-            <div className="bg-gray-900/60 border border-gray-700 p-4 rounded-xl">
-              <div className="text-xs text-gray-400 uppercase tracking-wider">
-                Total Perempuan Diterima
-              </div>
-              <div className="text-2xl font-bold text-pink-400 mt-1">{totalP}</div>
-            </div>
-            <div className="bg-gray-900/60 border border-gray-700 p-4 rounded-xl">
-              <div className="text-xs text-gray-400 uppercase tracking-wider">
-                Keseluruhan Diterima
-              </div>
-              <div className="text-2xl font-bold text-emerald-400 mt-1">
-                {totalL + totalP}
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
+      {/* Footer */}
+      <footer className="border-t border-slate-800/80 py-5 text-center text-xs text-slate-500">
+        &copy; {new Date().getFullYear()} Panitia SPMB SMK Pancasila 1 Kutoarjo
+      </footer>
     </div>
   );
 }
